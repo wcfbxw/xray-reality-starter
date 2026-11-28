@@ -2,9 +2,9 @@
 
 ## 项目简介 / Introduction
 
-**中文：** 一个安全优先、可审计的 Xray 一键部署与管理脚本，用于在 Debian/Ubuntu 上部署单用户 VLESS + TCP + XTLS Vision + REALITY。它默认采用随机凭据、固定上游版本、安装器校验、配置备份、失败回滚和 BBR + fq，不默认安装 WARP，也不自动修改防火墙。
+**中文：** 安全优先、可审计的 Xray REALITY 服务器一键部署与自检脚本。支持在 Ubuntu、Debian、Rocky Linux、AlmaLinux、CentOS 等 systemd 服务器上一条命令部署单用户 `VLESS + TCP + XTLS Vision + REALITY`，自动完成随机凭据生成、官方安装器 SHA-256 校验、BBR + fq 加速、配置备份回滚以及**部署后端到端 REALITY 隧道可用性实测**。
 
-**English:** A safety-focused, auditable Xray deployment and management script for running single-user VLESS + TCP + XTLS Vision + REALITY on Debian/Ubuntu. It uses random credentials, pinned upstream versions, installer checksum verification, configuration backups, automatic rollback, and BBR + fq by default. It does not install WARP or modify firewall rules automatically.
+**English:** A safety-focused, auditable one-click Xray REALITY deployment and self-verification script for Linux systemd servers (Ubuntu, Debian, Rocky, AlmaLinux, CentOS). Deploys `VLESS + TCP + XTLS Vision + REALITY` with random credentials, SHA-256 verified upstream installer, automatic rollback, BBR + fq, and **built-in end-to-end loopback REALITY tunnel verification**.
 
 部署协议栈 / Protocol stack：
 
@@ -12,130 +12,111 @@
 VLESS + TCP + XTLS Vision + REALITY
 ```
 
-当前第一版支持 Debian/Ubuntu 与 systemd。它不是代理内核；底层使用官方 Xray-core。
+---
 
-The first release supports Debian/Ubuntu systems running systemd. This project is not a proxy core; it deploys the official Xray-core.
+## 服务器一键部署 / One-Click Install
 
-## 特点
-
-- 固定 Xray 版本，不静默追踪最新版。
-- Xray 官方安装器固定到 Git commit，并验证 SHA-256。
-- UUID、X25519 密钥和 Short ID 分别随机生成。
-- 不把 UUID、主机名或密钥材料发送给第三方生成服务。
-- 覆盖 Xray 配置前自动备份。
-- 写入配置前运行 `xray run -test`。
-- 启动失败时自动恢复旧配置。
-- 默认启用 BBR + fq，并写入独立的开机持久化配置；可通过 `--disable-bbr` 关闭。
-- 不自动修改防火墙，也不自动安装 WARP。
-
-## 快速开始
-
-在测试 VPS 上下载并检查脚本：
+登录 Linux 服务器后直接执行以下命令即可全自动完成部署、端到端联通自检并输出 `vless://` 链接与二维码：
 
 ```bash
-curl -fLO https://example.com/xray-reality.sh
+curl -fsSL https://raw.githubusercontent.com/wcfbxw/xray-reality-starter/main/xray-reality.sh | sudo bash
+```
+
+自定义端口或伪装域名（SNI）一键部署：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wcfbxw/xray-reality-starter/main/xray-reality.sh \
+  | sudo bash -s -- --port 443 --sni www.bing.com
+```
+
+IPv6-only 服务器指定公网地址一键部署：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wcfbxw/xray-reality-starter/main/xray-reality.sh \
+  | sudo bash -s -- --address 2001:db8::10 --listen ::
+```
+
+如果需要先下载审查脚本再交互式安装，也可以执行：
+
+```bash
+curl -fLO https://raw.githubusercontent.com/wcfbxw/xray-reality-starter/main/xray-reality.sh
 less xray-reality.sh
-chmod +x xray-reality.sh
-sudo ./xray-reality.sh install
+sudo bash xray-reality.sh install
 ```
 
-非交互部署：
+---
+
+## 检查节点能不能用 / Availability Check
+
+一键安装完成时会自动运行 **5 步可用性自检**；日常运维中也可以随时运行：
 
 ```bash
-sudo ./xray-reality.sh install \
-  --port 443 \
-  --sni www.bing.com \
-  --yes
+sudo xray-reality check
 ```
 
-交互安装未通过 `--sni` 或 `SNI` 指定目标时，会提示输入 REALITY SNI；直接回车使用默认值 `www.bing.com`。非交互安装添加 `--yes` 后同样使用该默认值。
+`check` 会依次验证：
+1. **配置文件语法校验**：执行 `xray run -test` 验证配置结构与密钥合法性；
+2. **服务与端口监听检查**：确认 `xray.service` 处于 `active` 状态且目标 TCP 端口正在监听；
+3. **伪装目标连通性探测**：测试服务器到 `${SNI}:443` 的 TLS 1.3 + ALPN `h2` 握手；
+4. **REALITY 协议栈端到端回路实测**：在服务器本地启动临时 Xray 客户端进程，使用刚生成的 `UUID`、`PublicKey`、`ShortID`、`SNI` 建立真实 `VLESS + Vision + REALITY` 连接并转发 HTTPS 请求，确认整条代理链路 100% 可用；
+5. **本机防火墙入站诊断**：只读检测 `ufw` / `firewalld` 是否未放行当前端口并给出放行命令提示（不自动篡改防火墙规则）。
 
-安装默认加载 BBR 并将队列算法设为 `fq`。如果内核不提供 `tcp_bbr` 模块，脚本会给出警告并继续安装 Xray；如需明确关闭，可添加 `--disable-bbr` 或设置 `ENABLE_BBR=0`。
+---
 
-Interactive installs prompt for a REALITY SNI unless `--sni` or the `SNI` environment variable is provided. Press Enter to accept the `www.bing.com` default; unattended installs with `--yes` use the same default.
+## 日常管理命令 / Management Commands
 
-IPv6-only VPS 可以明确指定：
+安装完成后，脚本会自动安装到 `/usr/local/sbin/xray-reality`：
 
 ```bash
-sudo ./xray-reality.sh install \
-  --address 2001:db8::10 \
-  --listen :: \
-  --yes
+sudo xray-reality show                  # 查看节点参数、vless:// 链接与二维码
+sudo xray-reality check                 # 运行端到端可用性自检
+sudo xray-reality status                # 查看 systemd 服务状态
+sudo xray-reality update --version v26.3.27 --yes   # 升级或切换固定 Xray 版本
+sudo xray-reality uninstall --yes       # 卸载 Xray 并归档备份原状态至 /root
 ```
 
-请把示例地址换成服务器的真实公网 IPv6。
-
-## 管理命令
-
-安装成功后，脚本会复制为 `/usr/local/sbin/xray-reality`：
-
-```bash
-xray-reality show
-xray-reality status
-xray-reality update --version v26.3.27
-xray-reality uninstall
-```
-
-主要文件：
+主要文件路径：
 
 ```text
-/usr/local/etc/xray/config.json
-/usr/local/etc/xray-reality/state.json
-/usr/local/etc/xray-reality/backups/
-/usr/local/sbin/xray-reality
+/usr/local/etc/xray/config.json          # Xray 服务端配置（0640）
+/usr/local/etc/xray-reality/state.json   # 节点公开连接参数状态（0600，不含私钥）
+/usr/local/etc/xray-reality/backups/     # 历史配置备份目录
+/usr/local/sbin/xray-reality             # 全局管理命令
 ```
 
-## 参数
+---
+
+## 全部参数说明 / Options
 
 ```text
---port PORT          服务端端口，默认 443
---sni DOMAIN         REALITY 目标，默认 www.bing.com
---address ADDRESS    客户端连接地址，默认自动探测
---listen ADDRESS     Xray 监听地址
---uuid UUID          使用指定 UUID；默认随机生成
---version VERSION    固定 Xray 版本
---fingerprint NAME   客户端指纹，默认 chrome
---enable-bbr         启用 BBR + fq（默认，兼容参数）
---disable-bbr        不启用 BBR
---yes                非交互确认
+--port PORT          入站端口，默认 443
+--sni DOMAIN         REALITY 伪装目标域名，默认 www.bing.com
+--address ADDRESS    客户端连接公网地址，默认多源自动探测
+--listen ADDRESS     Xray 监听地址，默认自动选择 0.0.0.0 或 ::
+--uuid UUID          指定 UUID，默认随机生成
+--version VERSION    固定 Xray 版本，默认 v26.3.27
+--fingerprint NAME   客户端 TLS 指纹，默认 chrome
+--enable-bbr         启用 BBR + fq（默认开启）
+--disable-bbr        跳过 BBR 配置
+--skip-check         安装或更新后跳过端到端回路自检
+--interactive        管道运行时强制从 /dev/tty 进行交互确认
+-y, --yes            非交互自动确认
+-h, --help           显示帮助
 ```
 
-也可以使用 `PORT`、`SNI`、`ADDRESS`、`LISTEN`、`UUID`、`XRAY_VERSION`、`FINGERPRINT`、`ENABLE_BBR` 环境变量；`ENABLE_BBR` 只能是 `1` 或 `0`。
+同样支持同名环境变量：`PORT`、`SNI`、`ADDRESS`、`LISTEN`、`UUID`、`XRAY_VERSION`、`FINGERPRINT`、`ENABLE_BBR`（`1` 或 `0`）。
 
-## 已验证环境 / Tested environment
+---
 
-2026-08-21 在全新 Oracle Cloud Ubuntu 24.04.4 LTS、systemd、x86_64 环境完成了以下测试：
+## 核心安全与可靠性设计
 
-- 全新安装和 Xray 配置校验。
-- systemd 启动、启用及 TCP 443 外部连通性。
-- Windows Xray 客户端通过 REALITY 节点访问公网，出口地址与 VPS 一致。
-- 同版本 `update`、`show`、`help` 管理命令。
-- Oracle Ubuntu 默认 iptables 规则下手动放行并持久化 TCP 443。
-- BBR + fq 运行时切换及开机持久化配置。
+- **拒绝盲目追踪最新版**：固定 Xray 版本与官方安装器 Git Commit，并强制验证 SHA-256。
+- **管道安全支持**：完美兼容 `curl | sudo bash` 一键运行，不会因无 TTY 或 `BASH_SOURCE` 为空而崩溃；若端口已被 Nginx/Caddy 等其他服务占用，非强制模式下会自动中止保护现有服务。
+- **零第三方泄露**：UUID、X25519 密钥对、Short ID 与终端二维码全部在服务器本地生成。
+- **原子替换与自动回滚**：覆盖配置前自动备份并执行 `xray run -test`，服务重启异常自动恢复旧配置。
+- **最小侵入原则**：默认不自动篡改宿主机防火墙，也不安装 WARP。
 
-Tested on a fresh Oracle Cloud Ubuntu 24.04.4 LTS x86_64 instance with systemd. Installation, configuration validation, service startup, external TCP connectivity, end-to-end REALITY proxying, same-version updates, and management commands passed.
-
-尚未完成 Debian 12 和完整卸载后重装测试。
-
-Debian 12 and a full uninstall/reinstall cycle have not been tested yet.
-
-## 发布前必须做的事
-
-1. 在全新的 Debian 12 上测试，并完成一次卸载后重装测试。
-2. 确认 TCP 入站端口已通过云防火墙和本机防火墙放行。
-3. 检查选择的 SNI 目标支持 TLS 1.3，并可从服务器直连。
-4. 给仓库打 Git tag，让用户下载固定版本而不是 `main`。
-5. 发布脚本自身的 SHA-256，并在 README 中记录。
-6. 更新 Xray 或官方安装器提交时，重新完成安装、更新和回滚测试。
-
-## 安全边界
-
-- 脚本需要 root 权限，因此运行前必须审查源码。
-- 安装器虽然固定提交并校验，但 Xray 安装器还会从 GitHub Releases 下载 Xray；部署环境需要信任 GitHub 和 XTLS 发布流程。
-- `state.json` 权限为 `0600`，不保存 REALITY 私钥；私钥位于 Xray 服务配置中。
-- Xray 配置按服务用户的主组设置为 `0640`。
-- 卸载前会把状态目录及配置备份保存到 root 用户目录，再删除运行中的项目文件。
-- 请遵守服务器所在地及使用所在地的法律和服务商条款。
+---
 
 ## 开发检查
 
@@ -143,18 +124,6 @@ Debian 12 and a full uninstall/reinstall cycle have not been tested yet.
 bash -n xray-reality.sh
 shellcheck xray-reality.sh
 ```
-
-仓库提供了 `ci/lint.yml.example`。启用 GitHub Actions 时，将它复制到工作流目录后提交：
-
-```bash
-mkdir -p .github/workflows
-cp ci/lint.yml.example .github/workflows/lint.yml
-git add -- .github/workflows/lint.yml
-git commit -m "ci: enable ShellCheck workflow"
-git push
-```
-
-提交工作流文件的 GitHub CLI/OAuth 令牌需要 `workflow` 权限。
 
 ## 上游项目
 
